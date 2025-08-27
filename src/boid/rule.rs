@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 
-use crate::physics::{PhysicsSet, Steer};
+use crate::boid::MAX_STEER_FORCE;
+use crate::physics::{Acceleration, PhysicsSet, Velocity};
 use crate::spatial::SpatialMap;
 
 use super::Boid;
@@ -23,7 +24,7 @@ impl Plugin for RulePlugin {
                         .chain()
                         .in_set(RuleSet)
                         .before(PhysicsSet),
-                    clear_steer.after(PhysicsSet),
+                    clear_acceleration.after(PhysicsSet),
                 ),
             )
             .register_type::<ViewRadius>()
@@ -37,12 +38,6 @@ impl Plugin for RulePlugin {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SystemSet)]
 pub struct RuleSet;
-
-fn clear_steer(mut steers: Query<&mut Steer, With<Boid>>) {
-    for mut steer in &mut steers {
-        steer.0 = Vec2::ZERO;
-    }
-}
 
 #[derive(Debug, Component)]
 #[require(Transform)]
@@ -84,7 +79,7 @@ pub struct ViewRadius(pub f32);
 
 impl Default for ViewRadius {
     fn default() -> Self {
-        Self(75.0)
+        Self(100.0)
     }
 }
 
@@ -94,7 +89,7 @@ pub struct SeperationRadius(pub f32);
 
 impl Default for SeperationRadius {
     fn default() -> Self {
-        Self(25.0)
+        Self(50.0)
     }
 }
 
@@ -126,7 +121,7 @@ macro_rules! rule {
 rule! {
     #[derive(Debug, Resource, Reflect)]
     #[reflect(Resource)]
-    SeperationWeight 2.0
+    SeperationWeight 1.3
 }
 
 #[derive(Debug, Default, Component)]
@@ -237,7 +232,8 @@ fn apply_vectors(
     target: Res<TargetWeight>,
     mut boids: Query<
         (
-            &mut Steer,
+            &mut Acceleration,
+            &Velocity,
             &SeperationVector,
             &AlignmentVector,
             &CohesionVector,
@@ -246,10 +242,25 @@ fn apply_vectors(
         With<Boid>,
     >,
 ) {
-    for (mut steer, sep, align, coh, tar) in boids.iter_mut() {
-        steer.0 += seperation.0 * sep.0;
-        steer.0 += alignment.0 * align.0;
-        steer.0 += cohesion.0 * coh.0;
-        steer.0 += target.0 * tar.0;
+    for (mut acceleration, vel, sep, align, coh, tar) in boids.iter_mut() {
+        acceleration.0 += steer(sep.0, *vel) * seperation.0;
+        acceleration.0 += steer(align.0, *vel) * alignment.0;
+        acceleration.0 += steer(coh.0, *vel) * cohesion.0;
+        acceleration.0 += steer(tar.0, *vel) * target.0;
+    }
+}
+
+fn steer(target: Vec2, velocity: Velocity) -> Vec2 {
+    if target != Vec2::ZERO {
+        debug_assert!(target.is_normalized());
+        (target * MAX_STEER_FORCE - velocity.0).clamp_length_max(MAX_STEER_FORCE)
+    } else {
+        Vec2::ZERO
+    }
+}
+
+fn clear_acceleration(mut acceleration: Query<&mut Acceleration, With<Boid>>) {
+    for mut acceleration in acceleration.iter_mut() {
+        acceleration.0 = Vec2::ZERO;
     }
 }

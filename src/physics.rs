@@ -11,7 +11,7 @@ impl Plugin for PhysicsPlugin {
         app.add_systems(
             Update,
             (
-                steer,
+                acceleration,
                 velocity,
                 (position, (velocity_rotate, rotation).chain()),
             )
@@ -26,18 +26,49 @@ impl Plugin for PhysicsPlugin {
 pub struct PhysicsSet;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Component)]
-#[require(Position, Rotation)]
+#[require(Transform)]
+#[component(immutable)]
+pub struct Position(pub Vec2);
+
+fn insert_position(
+    trigger: Trigger<OnAdd, Position>,
+    mut commands: Commands,
+    transforms: Query<&Transform>,
+) -> Result {
+    let transform = transforms.get(trigger.target())?;
+    commands
+        .entity(trigger.target())
+        .insert(Position(transform.translation.xy()));
+    Ok(())
+}
+
+fn position(mut positions: Query<(&mut Transform, &Position), Changed<Position>>) {
+    for (mut transform, position) in positions.iter_mut() {
+        transform.translation = position.0.extend(transform.translation.z);
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Component)]
+#[require(MinVelocity, MaxVelocity, Acceleration, Position, Rotation)]
 pub struct Velocity(pub Vec2);
+
+#[derive(Debug, Default, Clone, Copy, Component)]
+pub struct MinVelocity(pub f32);
+
+#[derive(Debug, Default, Clone, Copy, Component)]
+pub struct MaxVelocity(pub f32);
 
 fn velocity(
     mut commands: Commands,
     time: Res<Time>,
     bounds: Res<Bounds>,
-    positions: Query<(Entity, &Position, &Velocity)>,
+    positions: Query<(Entity, &Position, &Velocity, &MinVelocity, &MaxVelocity)>,
 ) {
-    for (entity, position, velocity) in positions.iter() {
+    for (entity, position, velocity, min, max) in positions.iter() {
         let mut position = position.0;
-        position += velocity.0 * time.delta().as_secs_f32();
+        let dir = velocity.0.normalize_or_zero();
+        let len = velocity.0.length().clamp(min.0, max.0);
+        position += dir * len * time.delta().as_secs_f32();
 
         if position.x > bounds.0.max.x {
             position.x = bounds.0.min.x;
@@ -66,25 +97,11 @@ fn velocity_rotate(
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Component)]
-#[require(Transform)]
-#[component(immutable)]
-pub struct Position(pub Vec2);
+pub struct Acceleration(pub Vec2);
 
-fn insert_position(
-    trigger: Trigger<OnAdd, Position>,
-    mut commands: Commands,
-    transforms: Query<&Transform>,
-) -> Result {
-    let transform = transforms.get(trigger.target())?;
-    commands
-        .entity(trigger.target())
-        .insert(Position(transform.translation.xy()));
-    Ok(())
-}
-
-fn position(mut positions: Query<(&mut Transform, &Position), Changed<Position>>) {
-    for (mut transform, position) in positions.iter_mut() {
-        transform.translation = position.0.extend(transform.translation.z);
+fn acceleration(time: Res<Time>, mut velocities: Query<(&Acceleration, &mut Velocity)>) {
+    for (acceleration, mut velocity) in velocities.iter_mut() {
+        velocity.0 += acceleration.0 * time.delta().as_secs_f32();
     }
 }
 
@@ -94,30 +111,5 @@ pub struct Rotation(pub f32);
 fn rotation(mut rotations: Query<(&mut Transform, &Rotation), Changed<Rotation>>) {
     for (mut transform, rotation) in rotations.iter_mut() {
         transform.rotation = Quat::from_rotation_z(rotation.0);
-    }
-}
-
-#[derive(Debug, Default, Clone, Copy, Component)]
-#[require(Velocity, SteerWeight)]
-pub struct Steer(pub Vec2);
-
-#[derive(Debug, Clone, Copy, Component)]
-pub struct SteerWeight(pub f32);
-
-impl Default for SteerWeight {
-    fn default() -> Self {
-        Self(0.025)
-    }
-}
-
-fn steer(mut steers: Query<(&mut Velocity, &Steer, &SteerWeight)>) {
-    for (mut velocity, steer, weight) in steers.iter_mut() {
-        let steer = steer.0.normalize_or_zero();
-        if steer != Vec2::ZERO {
-            let new_vel = velocity.0.rotate_towards(steer, weight.0);
-            if new_vel != steer && velocity.0 != new_vel {
-                velocity.0 = new_vel;
-            }
-        }
     }
 }

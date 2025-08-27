@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use crate::physics::{Steer, Velocity};
+use crate::physics::{MaxVelocity, MinVelocity, Velocity};
 use crate::{HEIGHT, WIDTH};
 
 use rule::{AlignmentVector, CohesionVector, SeperationVector, TargetVector};
@@ -13,7 +13,9 @@ const COUNT: usize = 100;
 const BOID_RADIUS: f32 = 10.0;
 const BOID_COLOR: Color = Color::WHITE;
 
-const SPEED: f32 = 100.0;
+const MAX_SPEED: f32 = 150.0;
+const MIN_SPEED: f32 = 80.0;
+const MAX_STEER_FORCE: f32 = 50.0;
 
 pub struct BoidPlugin;
 
@@ -37,13 +39,15 @@ fn spawn_boids(
     for _ in 0..COUNT {
         commands.spawn((
             Boid,
+            MinVelocity(MIN_SPEED),
+            MaxVelocity(MAX_SPEED),
             Velocity(
-                SPEED
+                MAX_SPEED
                     * Vec2::new(
                         rand::random_range(-WIDTH / 2.0..WIDTH / 2.0),
                         rand::random_range(-HEIGHT / 2.0..HEIGHT / 2.0),
                     )
-                    .normalize_or(Vec2::X),
+                    .normalize_or(Vec2::X * MAX_SPEED),
             ),
             Transform::from_translation(Vec3::new(
                 rand::random_range(-WIDTH / 2.0..WIDTH / 2.0),
@@ -57,5 +61,5 @@ fn spawn_boids(
 }
 
 #[derive(Debug, Component)]
-#[require(Steer, SeperationVector, AlignmentVector, CohesionVector, TargetVector)]
+#[require(SeperationVector, AlignmentVector, CohesionVector, TargetVector)]
 pub struct Boid;
